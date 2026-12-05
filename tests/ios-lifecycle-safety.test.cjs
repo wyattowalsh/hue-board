@@ -7,15 +7,10 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 
-test('continued processing leases exactly one pending or running work item', () => {
-  const source = read('ios/App/Services/ContinuedLiveCoordinator.swift');
-  assert.match(source, /private final class RunningLease/);
-  assert.match(source, /guard pending == nil, running == nil/);
-  assert.match(source, /self\.pending = nil/);
-  assert.match(source, /running = lease/);
-  assert.match(source, /lease\.install\(task\)/);
-  assert.match(source, /backgroundTask\.expirationHandler = \{ lease\.cancel\(\) \}/);
-  assert.match(source, /if running === lease \{ running = nil \}/);
+test('continued processing permits job identifiers for the built app bundle', () => {
+  const plist = read('ios/App/Info.plist');
+  assert.match(plist, /<key>BGTaskSchedulerPermittedIdentifiers<\/key>\s*<array><string>\$\(PRODUCT_BUNDLE_IDENTIFIER\)\.live\.\*<\/string><\/array>/);
+  assert.doesNotMatch(read('ios/App/HueBoardApp.swift'), /ContinuedLiveCoordinator\.shared\.register/);
 });
 
 test('partial Bridge forgetting cannot resume with an in-memory deleted credential', () => {
@@ -45,7 +40,7 @@ test('passive event monitoring stops in background while continued Live remains 
   assert.match(rootView, /case \.background:\s+model\.setStudioSceneBackgrounded\(true\)\s+model\.stopEventMonitoring\(\)/);
   const live = read('ios/App/AppModel+Live.swift');
   const backgroundHandler = live.slice(live.indexOf('func setStudioSceneBackgrounded'), live.indexOf('func stopAndRestore'));
-  assert.match(backgroundHandler, /guard backgrounded, studioCaptureSessionID != nil/);
+  assert.match(backgroundHandler, /guard backgrounded,\s+liveStartupID != nil \|\| foregroundLiveTask != nil \|\| studioCaptureSessionID != nil/);
   assert.match(backgroundHandler, /foregroundLiveTask\?\.cancel\(\)/);
   assert.doesNotMatch(backgroundHandler, /ContinuedLiveCoordinator/);
 });

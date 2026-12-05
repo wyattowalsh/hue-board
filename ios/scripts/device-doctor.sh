@@ -11,9 +11,6 @@ readonly MIN_XCODE_MAJOR=27
 readonly MIN_XCODE_MINOR=2
 readonly MIN_IPHONEOS_SDK_MAJOR=27
 readonly MIN_IPHONEOS_SDK_MINOR=2
-readonly DERIVED_DATA="${HUE_BOARD_DERIVED_DATA:-${IOS_DIR}/DerivedData/device}"
-readonly REPORT_PATH="${DERIVED_DATA}/preflight.txt"
-
 if [[ -f "${IOS_DIR}/device.env" ]]; then
   set -a
   # shellcheck disable=SC1091
@@ -21,6 +18,8 @@ if [[ -f "${IOS_DIR}/device.env" ]]; then
   set +a
 fi
 
+readonly DERIVED_DATA="${HUE_BOARD_DERIVED_DATA:-${IOS_DIR}/DerivedData/device}"
+readonly REPORT_PATH="${DERIVED_DATA}/preflight.txt"
 readonly TEAM_ID="${HUE_BOARD_TEAM_ID:-}"
 readonly DEVICE_ID="${HUE_BOARD_DEVICE_ID:-}"
 readonly BUNDLE_ID="${HUE_BOARD_BUNDLE_ID:-com.wyattowalsh.HueBoard.dev}"
@@ -51,7 +50,7 @@ main() {
   [[ "$(uname -s)" == "Darwin" ]] || die "iPhone qualification requires macOS."
   for command in git xcodebuild xcrun corepack swift security; do need "${command}"; done
 
-  local xcode_version sdk_version identities device_output repository_clean xcode_selection
+  local xcode_version sdk_version identities repository_clean xcode_selection
   xcode_version="$(with_xcode xcodebuild -version | awk 'NR == 1 { print $2 }')"
   sdk_version="$(with_xcode xcrun --sdk iphoneos --show-sdk-version)"
 
@@ -70,10 +69,8 @@ main() {
   [[ -n "${identities}" ]] \
     || die "No Apple Development signing identity is visible. Sign in through Xcode and enable automatic signing."
 
-  device_output="$(with_xcode xcrun devicectl list devices 2>&1)" \
-    || die "devicectl could not list devices. Pair the iPhone in Xcode Device Hub, trust the Mac, unlock it, and enable Developer Mode."
-  grep -Fq "${DEVICE_ID}" <<< "${device_output}" \
-    || die "Configured HUE_BOARD_DEVICE_ID is not visible to devicectl. Run 'make iphone-list' and update ios/device.env."
+  with_xcode xcrun devicectl device info details --device "${DEVICE_ID}" >/dev/null 2>&1 \
+    || die "devicectl could not resolve the configured iPhone. Pair it in Xcode Device Hub, trust the Mac, unlock it, and verify HUE_BOARD_DEVICE_ID."
 
   if [[ -z "$(git -C "${ROOT_DIR}" status --porcelain --untracked-files=no)" ]]; then
     repository_clean=yes

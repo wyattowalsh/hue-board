@@ -32,8 +32,8 @@ extension AppModel {
     }
     let actions: [HueResourceID: HueLightAction] = Dictionary(
       uniqueKeysWithValues: area.lights.compactMap { light -> (HueResourceID, HueLightAction)? in
-        guard light.capabilities.power, !light.capabilities.streaming else { return nil }
-        return (light.id, HueLightAction(on: .init(on: on)))
+        guard let action = light.staticPowerAction(on: on) else { return nil }
+        return (light.id, action)
       }
     )
     let generation = emergencyGeneration
@@ -151,6 +151,18 @@ extension AppModel {
 }
 
 extension HueLight {
+  // Light-level limits also apply when turning on at the remembered brightness.
+  // Studio placement trim/ceiling and dynamic brightness remain separate policies.
+  func staticPowerAction(on: Bool, fallbackBrightness: Double? = nil) -> HueLightAction? {
+    guard capabilities.power, !capabilities.streaming else { return nil }
+    guard on, capabilities.dimming else { return .init(on: .init(on: on)) }
+    guard let level = brightness ?? fallbackBrightness, level.isFinite,
+      minimumBrightness.isFinite, outputLimit.isFinite,
+      minimumBrightness <= outputLimit else { return nil }
+    return .init(on: .init(on: true),
+                 dimming: .init(brightness: min(max(level, minimumBrightness), outputLimit)))
+  }
+
   var canSetRoomBrightness: Bool {
     capabilities.power && capabilities.dimming && !capabilities.streaming && minimumBrightness <= outputLimit
   }

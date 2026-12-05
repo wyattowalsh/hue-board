@@ -10,7 +10,6 @@ struct HueBoardApp: App {
             print("HUE_BOARD_WRITE_AUDIT_ACTIVE")
         }
         #endif
-        ContinuedLiveCoordinator.shared.register()
     }
 
     var body: some Scene {

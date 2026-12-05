@@ -195,8 +195,8 @@ require_device_configuration() {
 }
 
 device_build() {
-  prepare_source
   require_device_configuration
+  prepare_source
   mkdir -p "${DERIVED_DATA}"
   rm -rf "${RESULT_BUNDLE}"
 
@@ -217,10 +217,49 @@ device_build() {
 }
 
 built_app() {
-  local app
-  app="$(find "${DERIVED_DATA}/Build/Products/Debug-iphoneos" -maxdepth 1 -type d -name '*.app' -print -quit 2>/dev/null || true)"
-  [[ -n "${app}" ]] || die "No built iPhone app found. Run device-build first."
+  local app="${DERIVED_DATA}/Build/Products/Debug-iphoneos/Hue Board.app"
+  [[ -d "${app}" ]] || die "No built Hue Board iPhone app found. Run device-build first."
   printf '%s\n' "${app}"
+}
+
+plist_value() {
+  local key="$1" file="$2" value
+  value="$(plutil -extract "${key}" raw -o - "${file}" 2>/dev/null)" \
+    || die "The built app has no readable ${key}. Rebuild before installing."
+  printf '%s\n' "${value}"
+}
+
+verify_built_app() {
+  local app="$1" plist="$1/Info.plist"
+  local expected_version expected_build signature identifier team
+  need plutil
+  need codesign
+  [[ -f "${plist}" ]] || die "The built app has no Info.plist. Rebuild before installing."
+
+  expected_version="$(awk '$1 == "MARKETING_VERSION:" { print $2 }' "${IOS_DIR}/project.yml")"
+  expected_build="$(awk '$1 == "CURRENT_PROJECT_VERSION:" { print $2 }' "${IOS_DIR}/project.yml")"
+  [[ "${expected_version}" =~ ^[0-9]+(\.[0-9]+){0,2}$ && "${expected_build}" =~ ^[0-9]+$ ]] \
+    || die "Could not determine the declared app version and build from ios/project.yml."
+
+  [[ "$(plist_value CFBundleIdentifier "${plist}")" == "${BUNDLE_ID}" ]] \
+    || die "Built app bundle identifier does not match HUE_BOARD_BUNDLE_ID. Rebuild before installing."
+  [[ "$(plist_value CFBundleShortVersionString "${plist}")" == "${expected_version}" ]] \
+    || die "Built app version does not match ios/project.yml. Rebuild before installing."
+  [[ "$(plist_value CFBundleVersion "${plist}")" == "${expected_build}" ]] \
+    || die "Built app build number does not match ios/project.yml. Rebuild before installing."
+  [[ "$(plist_value DTPlatformName "${plist}")" == "iphoneos" ]] \
+    || die "Built app is not an iPhoneOS product. Rebuild before installing."
+
+  codesign --verify --deep --strict "${app}" >/dev/null 2>&1 \
+    || die "Built app signature verification failed. Rebuild before installing."
+  signature="$(codesign -dv --verbose=4 "${app}" 2>&1)" \
+    || die "Could not read the built app signing identity. Rebuild before installing."
+  identifier="$(awk -F= '$1 == "Identifier" { print $2 }' <<< "${signature}")"
+  team="$(awk -F= '$1 == "TeamIdentifier" { print $2 }' <<< "${signature}")"
+  [[ "${identifier}" == "${BUNDLE_ID}" ]] \
+    || die "Signed app identifier does not match HUE_BOARD_BUNDLE_ID. Rebuild before installing."
+  [[ "${team}" == "${TEAM_ID}" ]] \
+    || die "Signed app team does not match HUE_BOARD_TEAM_ID. Rebuild before installing."
 }
 
 device_install() {
@@ -228,6 +267,7 @@ device_install() {
   require_device_configuration
   local app
   app="$(built_app)"
+  verify_built_app "${app}"
   log "Installing $(basename "${app}")"
   with_xcode xcrun devicectl device install app --device "${DEVICE_ID}" "${app}"
 }

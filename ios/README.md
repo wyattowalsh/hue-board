@@ -2,7 +2,7 @@
 
 The native SwiftUI app is the primary product direction for Hue Board. Scriptable remains a compatibility implementation and source-of-truth parity oracle while the native feature set converges.
 
-The navigation update is the **0.3.0 (build 8)** internal source. Build 7 has separate build, test and device qualification records. [Build 7 qualification](../docs/native-0.3.0/qualification.md)
+The current internal source is **0.3.0 (build 9)**. It preserves the build 8 navigation and corrects recovery refresh, cancellation, background-task identity, static light limits and installation validation. Build 9 still needs Apple SDK compilation, signing and physical-iPhone qualification. [Reliability review](../docs/native-0.3.0/reliability-review-2026-12-05.md) · [Earlier build and device records](../docs/native-0.3.0/qualification.md)
 
 ## Playback contract
 
@@ -10,6 +10,7 @@ The navigation update is the **0.3.0 (build 8)** internal source. Build 7 has se
 - **Native Live** samples the same deterministic JavaScript engine bundled with Scriptable through JavaScriptCore. The current transport uses conservative, long REST transitions; sessions are explicitly user-started and duration-bounded.
 - **Live input** in Studio can use the animation alone, a microphone, or a local audio or video file. The microphone contributes a level. Local media contributes a level and, for video, a frame color. Physical playback samples the input at the existing Live transition rate within the configured brightness limits.
 - On iOS 18–25, Native Live is foreground-only. On iOS 26+, animation-only sessions request `BGContinuedProcessingTask` when the user starts playback on lights. The system displays progress and can cancel or expire the task.
+- Pending Live startup and foreground fallback stop when the app backgrounds. An already-submitted continued-processing session remains governed by iOS. Returning to the app never restarts canceled playback automatically.
 - Choosing **Microphone** or a file leaves the input idle. **Preview input** opens it on this iPhone without a Bridge connection, light writes or changes to recovery. Leaving Studio, opening Settings or the connection sheet, or moving Hue Board to the background stops the preview.
 - **Play mix on lights** or **Play cues on lights** ends any preview before using the selected input for physical playback. Microphone and local media sessions stop when Hue Board enters the background, and their saved baseline remains available for restoration. Microphone metering retains only a sound level. Screen and cross-app audio capture belong to the separate [iOS 27 probe](ScreenInputProbe/README.md).
 - Force-quitting the app ends continued processing. It is not an unlimited daemon.
@@ -29,6 +30,7 @@ The navigation update is the **0.3.0 (build 8)** internal source. Build 7 has se
 
 - A timestamped static baseline is captured before any scene create, scene update, scene recall, or Native Live write that may affect lights.
 - Replaying in the same area preserves existing snapshots and appends only newly touched lights. Earlier pre-playback baselines are never replaced by later state.
+- A read-only refresh preserves the current session and its baseline. A baseline discovered after relaunch, replaced by a different journal, or belonging to another Bridge still requires recovery review.
 - **Turn off now** cancels Native Live and, during a recovery session, targets only lights covered by that baseline. Missing, streaming, and failed lights are reported explicitly; the restore journal is retained.
 - **Stop & restore** requires a ready connection to the original Bridge. It reads current inventory before issuing commands and checks fresh Bridge readback against saved power, brightness, and the captured active XY color or color temperature. Missing or incompatible fixtures and unconfirmed settings keep the baseline available for retry.
 - Partial restore failures retain all unresolved snapshots for another attempt.

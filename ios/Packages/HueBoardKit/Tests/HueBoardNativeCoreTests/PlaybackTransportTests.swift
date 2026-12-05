@@ -301,6 +301,71 @@ final class PlaybackTransportTests: XCTestCase {
         XCTAssertEqual(events, ["inventory", "lookup", "update"])
     }
 
+    func testStoppingDuringSceneInventoryDoesNotCaptureBaseline() async throws {
+        try await assertCancelledPreparationHasNoPersistenceEffects(at: .inventory)
+    }
+
+    func testStoppingDuringSceneLookupDoesNotDiscardRegistryOrCaptureBaseline() async throws {
+        try await assertCancelledPreparationHasNoPersistenceEffects(at: .lookup)
+    }
+
+    private func assertCancelledPreparationHasNoPersistenceEffects(
+        at stage: PreparationStage
+    ) async throws {
+        let context = makeContext()
+        defer { context.cleanup() }
+        let persistence = AppPersistence(suiteName: context.suite, writerVersion: "6.0.0-test")
+        let area = makeArea()
+        let sceneID = id("saved-scene")
+        try await persistence.saveSceneID(sceneID, bridgeID: bridgeID, areaID: area.id)
+        // A normal lookup would discard this registry entry and capture a baseline.
+        let wrongScene = try JSONDecoder().decode(
+            HueSceneResource.self,
+            from: Data(#"{"id":"saved-scene","group":{"rid":"another-room","rtype":"room"}}"#.utf8)
+        )
+        let client = FakePlaybackClient(
+            areas: [area], existingScene: wrongScene, suspendPreparationAt: stage
+        )
+        let transport = try makeBridgeTransport(client: client, persistence: persistence)
+        let coordinator = PlaybackCoordinator()
+        let request = try bridgeRequest(area: area)
+        let begin = Task { try await coordinator.begin(request, using: transport) }
+        do {
+            try await waitUntil("scene preparation suspension") {
+                await client.isPreparationSuspended()
+            }
+        } catch {
+            await client.resumePreparation()
+            _ = try? await begin.value
+            throw error
+        }
+        let stopping = Task { await coordinator.stopCurrent(reason: .cancelled) }
+        do {
+            try await waitUntil("scene preparation ownership revocation") {
+                await coordinator.currentLease() == nil
+            }
+        } catch {
+            await client.resumePreparation()
+            _ = await stopping.value
+            _ = try? await begin.value
+            throw error
+        }
+        await client.resumePreparation()
+        let stopped = await stopping.value
+        do {
+            _ = try await begin.value
+            XCTFail("Cancelled preparation must not acquire a writer")
+        } catch PlaybackCoordinationError.staleLease(let stale) {
+            XCTAssertEqual(stale, stopped)
+        }
+        let events = await client.events()
+        let journal = try await persistence.loadRestoreJournal()
+        let savedSceneID = try await persistence.sceneID(bridgeID: bridgeID, areaID: area.id)
+        XCTAssertEqual(events, stage == .inventory ? ["inventory"] : ["inventory", "lookup"])
+        XCTAssertNil(journal, "Cancelled reads must not create a recovery obligation")
+        XCTAssertEqual(savedSceneID, sceneID, "Cancelled lookups must not mutate the scene registry")
+    }
+
     private func waitUntil(
         _ description: String,
         timeout: Duration = .seconds(2),
@@ -392,6 +457,8 @@ final class PlaybackTransportTests: XCTestCase {
     }
 }
 
+private enum PreparationStage: Sendable { case inventory, lookup }
+
 private actor FakePlaybackClient: HueBridgePlaybackClient {
     private let areaValues: [HueArea]
     private let existingSceneValue: HueSceneResource?
@@ -400,6 +467,8 @@ private actor FakePlaybackClient: HueBridgePlaybackClient {
     private let failRecall: Bool
     private var suspendUpdate: Bool
     private var sceneUpdateContinuation: CheckedContinuation<Void, Never>?
+    private var suspendPreparationAt: PreparationStage?
+    private var preparationContinuation: CheckedContinuation<Void, Never>?
     private var recordedEvents: [String] = []
     private var recordedLightWrites: [HueResourceID] = []
 
@@ -409,7 +478,8 @@ private actor FakePlaybackClient: HueBridgePlaybackClient {
         persistence: AppPersistence? = nil,
         expectedJournalScope: LightingScope? = nil,
         failRecall: Bool = false,
-        suspendUpdate: Bool = false
+        suspendUpdate: Bool = false,
+        suspendPreparationAt: PreparationStage? = nil
     ) {
         areaValues = areas
         existingSceneValue = existingScene
@@ -417,6 +487,7 @@ private actor FakePlaybackClient: HueBridgePlaybackClient {
         self.expectedJournalScope = expectedJournalScope
         self.failRecall = failRecall
         self.suspendUpdate = suspendUpdate
+        self.suspendPreparationAt = suspendPreparationAt
     }
 
     func inventory(
@@ -425,6 +496,7 @@ private actor FakePlaybackClient: HueBridgePlaybackClient {
         outputLimits: [HueResourceID: Double]
     ) async throws -> [HueArea] {
         recordedEvents.append("inventory")
+        await pausePreparationIfNeeded(at: .inventory)
         return areaValues
     }
 
@@ -434,6 +506,7 @@ private actor FakePlaybackClient: HueBridgePlaybackClient {
         credential: HueBridgeCredential
     ) async throws -> HueSceneResource? {
         recordedEvents.append("lookup")
+        await pausePreparationIfNeeded(at: .lookup)
         return existingSceneValue
     }
 
@@ -487,6 +560,20 @@ private actor FakePlaybackClient: HueBridgePlaybackClient {
     func lightWriteIDs() -> [HueResourceID] { recordedLightWrites }
 
     func isSceneUpdateSuspended() -> Bool { sceneUpdateContinuation != nil }
+
+    func isPreparationSuspended() -> Bool { preparationContinuation != nil }
+
+    func resumePreparation() {
+        suspendPreparationAt = nil
+        let continuation = preparationContinuation
+        preparationContinuation = nil
+        continuation?.resume()
+    }
+
+    private func pausePreparationIfNeeded(at stage: PreparationStage) async {
+        guard suspendPreparationAt == stage else { return }
+        await withCheckedContinuation { preparationContinuation = $0 }
+    }
 
     func resumeSceneUpdate() {
         suspendUpdate = false

@@ -2,6 +2,7 @@
 import asyncio,json
 from pathlib import Path
 from playwright.async_api import async_playwright
+from browser_support import chromium_launch_options
 ROOT=Path(__file__).resolve().parents[1]
 checks=[]
 def check(name,value):
@@ -9,7 +10,7 @@ def check(name,value):
  checks.append(name)
 async def main():
  async with async_playwright() as p:
-  browser=await p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+  browser=await p.chromium.launch(**chromium_launch_options())
   page=await browser.new_page(viewport={'width':390,'height':844},color_scheme='light',device_scale_factor=1)
   errors=[];requests=[]
   page.on('pageerror',lambda e:errors.append(str(e)))

@@ -5,8 +5,7 @@ import HueBoardKit
 extension AppModel {
     func setLightPower(_ id: HueResourceID, on: Bool) async {
         await applySingleLight(id, purpose: on ? "power-on" : "power-off") { light in
-            guard light.capabilities.power else { return nil }
-            return HueLightAction(on: .init(on: on))
+            light.staticPowerAction(on: on)
         }
     }
 
@@ -33,15 +32,11 @@ extension AppModel {
             return
         }
         await applySingleLight(id, purpose: "color") { light in
-            guard light.capabilities.color else { return nil }
-            let level = light.capabilities.dimming && light.minimumBrightness <= light.outputLimit
-                ? HueDimmingAction(brightness: min(
-                    max(light.brightness ?? 40, light.minimumBrightness), light.outputLimit
-                ))
-                : nil
+            guard light.capabilities.color,
+                  let power = light.staticPowerAction(on: true, fallbackBrightness: 40) else { return nil }
             return HueLightAction(
-                on: .init(on: true),
-                dimming: level,
+                on: power.on,
+                dimming: power.dimming,
                 color: .init(xy: HueColorMath.xy(rgb, gamut: light.gamut)),
                 dynamics: .init(duration: 500)
             )
@@ -51,15 +46,11 @@ extension AppModel {
     func setLightTemperature(_ id: HueResourceID, mirek: Int) async {
         await applySingleLight(id, purpose: "white-temperature") { light in
             guard let range = light.supportedTemperatureRange,
-                  range.contains(mirek) else { return nil }
-            let level = light.capabilities.dimming && light.minimumBrightness <= light.outputLimit
-                ? HueDimmingAction(brightness: min(
-                    max(light.brightness ?? 40, light.minimumBrightness), light.outputLimit
-                ))
-                : nil
+                  range.contains(mirek),
+                  let power = light.staticPowerAction(on: true, fallbackBrightness: 40) else { return nil }
             return HueLightAction(
-                on: .init(on: true),
-                dimming: level,
+                on: power.on,
+                dimming: power.dimming,
                 colorTemperature: .init(mirek: mirek),
                 dynamics: .init(duration: 500)
             )

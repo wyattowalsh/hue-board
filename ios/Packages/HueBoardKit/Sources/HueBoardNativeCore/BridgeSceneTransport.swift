@@ -34,8 +34,9 @@ public actor BridgeSceneTransport: LightingTransport {
     private var plan: PreparedPlan?
     private(set) var activeLease: PlaybackWriterLease?
     private var currentOutcome: BridgeSceneOutcome = .idle
-    private var bridgeCallsInFlight = 0
-    private var bridgeCallWaiters: [CheckedContinuation<Void, Never>] = []
+    private var drainingLease: PlaybackWriterLease?
+    private var operationsInFlight = 0
+    private var operationWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(
         client: any HueBridgePlaybackClient,
@@ -75,14 +76,20 @@ public actor BridgeSceneTransport: LightingTransport {
         else {
             throw PlaybackCoordinationError.staleLease(lease)
         }
-
-        let areas = try await trackBridgeCall {
-            try await client.inventory(
-                profile: profile,
-                credential: credential,
-                outputLimits: outputLimits
-            )
+        if let current = activeLease ?? drainingLease {
+            throw PlaybackCoordinationError.busy(current)
         }
+        activeLease = lease
+        operationsInFlight += 1
+        defer { completeOperation() }
+        try requireActive(lease)
+
+        let areas = try await client.inventory(
+            profile: profile,
+            credential: credential,
+            outputLimits: outputLimits
+        )
+        try requireActive(lease)
         guard let area = areas.first(where: { $0.id == request.scope.areaID }) else {
             throw HueBoardError.missingResource("The selected area is no longer available.")
         }
@@ -98,14 +105,14 @@ public actor BridgeSceneTransport: LightingTransport {
             bridgeID: profile.bridgeID,
             areaID: area.id
         )
+        try requireActive(lease)
         if let id = existingSceneID {
-            let scene = try await trackBridgeCall {
-                try await client.sceneIfPresent(
-                    id: id,
-                    profile: profile,
-                    credential: credential
-                )
-            }
+            let scene = try await client.sceneIfPresent(
+                id: id,
+                profile: profile,
+                credential: credential
+            )
+            try requireActive(lease)
             if scene?.group?.resourceID != area.id
                 || scene?.group?.resourceType != area.kind.rawValue
             {
@@ -114,6 +121,7 @@ public actor BridgeSceneTransport: LightingTransport {
                     bridgeID: profile.bridgeID,
                     areaID: area.id
                 )
+                try requireActive(lease)
                 existingSceneID = nil
             }
         }
@@ -122,6 +130,7 @@ public actor BridgeSceneTransport: LightingTransport {
             area: area,
             touchedIDs: Set(draft.animatedLightIDs)
         )
+        try requireActive(lease)
         plan = .init(draft: draft, existingSceneID: existingSceneID)
         currentOutcome = .prepared(existingSceneID: existingSceneID)
     }
@@ -130,10 +139,12 @@ public actor BridgeSceneTransport: LightingTransport {
         _ request: LightingPlaybackRequest,
         lease: PlaybackWriterLease
     ) async throws {
-        guard activeLease == nil, let plan else {
+        try requireActive(lease)
+        guard let plan else {
             throw HueBoardError.invalidResponse("Bridge scene playback was not prepared.")
         }
-        activeLease = lease
+        operationsInFlight += 1
+        defer { completeOperation() }
         var sceneID = plan.existingSceneID
         var mutationAttempted = false
         var recallAttempted = false
@@ -142,24 +153,20 @@ public actor BridgeSceneTransport: LightingTransport {
             try requireActive(lease)
             if let existing = sceneID {
                 mutationAttempted = true
-                try await trackBridgeCall {
-                    try await client.updateScene(
-                        id: existing,
-                        scene: plan.draft.update,
-                        profile: profile,
-                        credential: credential
-                    )
-                }
+                try await client.updateScene(
+                    id: existing,
+                    scene: plan.draft.update,
+                    profile: profile,
+                    credential: credential
+                )
                 try requireActive(lease)
             } else {
                 mutationAttempted = true
-                sceneID = try await trackBridgeCall {
-                    try await client.createScene(
-                        plan.draft.create,
-                        profile: profile,
-                        credential: credential
-                    )
-                }
+                sceneID = try await client.createScene(
+                    plan.draft.create,
+                    profile: profile,
+                    credential: credential
+                )
                 try requireActive(lease)
                 if let sceneID {
                     try await persistence.saveSceneID(
@@ -175,13 +182,11 @@ public actor BridgeSceneTransport: LightingTransport {
             }
             try requireActive(lease)
             recallAttempted = true
-            try await trackBridgeCall {
-                try await client.recallScene(
-                    id: sceneID,
-                    profile: profile,
-                    credential: credential
-                )
-            }
+            try await client.recallScene(
+                id: sceneID,
+                profile: profile,
+                credential: credential
+            )
             try requireActive(lease)
             currentOutcome = .accepted(sceneID: sceneID)
         } catch {
@@ -209,30 +214,29 @@ public actor BridgeSceneTransport: LightingTransport {
         lease: PlaybackWriterLease,
         reason: PlaybackStopReason
     ) async {
+        guard activeLease == lease || drainingLease == lease else { return }
         if activeLease == lease {
             activeLease = nil
+            drainingLease = lease
             plan = nil
         }
-        await waitForBridgeCallsToFinish()
+        // Include persistence work in the drain. A replacement must not capture
+        // its baseline while the retired preparation can still change storage.
+        await waitForOperationsToFinish()
+        if drainingLease == lease { drainingLease = nil }
     }
 
-    private func trackBridgeCall<T>(_ operation: () async throws -> T) async throws -> T {
-        bridgeCallsInFlight += 1
-        defer { completeBridgeCall() }
-        return try await operation()
-    }
-
-    private func completeBridgeCall() {
-        bridgeCallsInFlight -= 1
-        guard bridgeCallsInFlight == 0 else { return }
-        let waiters = bridgeCallWaiters
-        bridgeCallWaiters.removeAll()
+    private func completeOperation() {
+        operationsInFlight -= 1
+        guard operationsInFlight == 0 else { return }
+        let waiters = operationWaiters
+        operationWaiters.removeAll()
         waiters.forEach { $0.resume() }
     }
 
-    private func waitForBridgeCallsToFinish() async {
-        guard bridgeCallsInFlight > 0 else { return }
-        await withCheckedContinuation { bridgeCallWaiters.append($0) }
+    private func waitForOperationsToFinish() async {
+        guard operationsInFlight > 0 else { return }
+        await withCheckedContinuation { operationWaiters.append($0) }
     }
 
     public func outcome() -> BridgeSceneOutcome {
@@ -240,6 +244,7 @@ public actor BridgeSceneTransport: LightingTransport {
     }
 
     private func requireActive(_ lease: PlaybackWriterLease) throws {
+        try Task.checkCancellation()
         guard activeLease == lease else {
             throw PlaybackCoordinationError.staleLease(lease)
         }

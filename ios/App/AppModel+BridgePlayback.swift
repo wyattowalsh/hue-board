@@ -8,15 +8,17 @@ extension AppModel {
     guard canPlayScene else { return }
     guard !requiresDynamicLightConsent(for: .bridge(presetID: preset.id)) else { return }
     guard let profile, let credential, let area = selectedArea else { return }
+    let generation = emergencyGeneration
     isBusy = true
     playback.beginBridge(presetID: preset.id)
     let replacedExistingPlayback = activePlaybackLease != nil
-    defer { if !emergencyOffInFlight { isBusy = false } }
+    defer { if generation == emergencyGeneration { isBusy = false } }
 
     await stopCoordinatedPlayback(reason: .replaced)
-    guard !emergencyOffInFlight, playback.snapshot.mode == .bridge else { return }
+    guard generation == emergencyGeneration, !emergencyOffInFlight,
+          playback.snapshot.mode == .bridge else { return }
     let transport = BridgeSceneTransport(
-      client: client,
+      client: bridgePlaybackClient,
       persistence: persistence,
       profile: profile,
       credential: credential,
@@ -32,13 +34,26 @@ extension AppModel {
       presetID: preset.id
     )
 
+    var ownedLease: PlaybackWriterLease?
     do {
       let lease = try await playbackCoordinator.begin(request, using: transport)
+      ownedLease = lease
+      try checkControlIntent(generation)
       activePlaybackLease = lease
       hasRestorePoint = true
       restoreAreaID = area.id
+      let journal = try await persistence.loadRestoreJournal()
+      try checkControlIntent(generation)
+      guard activePlaybackLease == lease else { throw CancellationError() }
+      if let journal,
+         journal.bridgeID == profile.bridgeID, journal.areaID == area.id {
+        observeRestoreJournal(journal)
+      }
 
-      switch await transport.outcome() {
+      let outcome = await transport.outcome()
+      try checkControlIntent(generation)
+      guard activePlaybackLease == lease else { throw CancellationError() }
+      switch outcome {
       case .accepted(let sceneID):
         playback.markBridgeRequestPending(sceneID: sceneID)
         playback.markBridgeAccepted(sceneID: sceneID)
@@ -58,13 +73,18 @@ extension AppModel {
         errorMessage = playback.snapshot.message
       }
     } catch {
-      activePlaybackLease = nil
-      if let journal = try? await persistence.loadRestoreJournal(),
+      if let ownedLease {
+        _ = await playbackCoordinator.stopCurrent(reason: .failed, matching: ownedLease)
+      }
+      guard generation == emergencyGeneration, !emergencyOffInFlight else { return }
+      if activePlaybackLease == ownedLease { activePlaybackLease = nil }
+      let journal = try? await persistence.loadRestoreJournal()
+      guard generation == emergencyGeneration, !emergencyOffInFlight else { return }
+      if let journal,
          journal.bridgeID == profile.bridgeID,
          journal.areaID == area.id
       {
-        hasRestorePoint = true
-        restoreAreaID = area.id
+        observeRestoreJournal(journal)
       }
       if replacedExistingPlayback || hasRestorePoint {
         playback.markUncertain(

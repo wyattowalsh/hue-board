@@ -67,7 +67,9 @@ struct StudioLibrarySection: View {
         .navigationTitle("Saved mixes")
         .navigationBarTitleDisplayMode(.inline)
         .fileExporter(isPresented: $isExporting, document: exportFile, contentType: .json, defaultFilename: "Hue Board Mix") { result in
-            if case .failure(let error) = result { model.errorMessage = error.localizedDescription }
+            if case .failure(let error) = result, !HuePortableFile.isCancellation(error) {
+                model.errorMessage = error.localizedDescription
+            }
         }
         .confirmationDialog(
             "Delete this saved mix?",

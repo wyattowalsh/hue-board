@@ -60,7 +60,7 @@ test('qualification doctor is strict, sanitized, non-writing, and release-toolch
   assert.match(doctor, /readonly MIN_IPHONEOS_SDK_MAJOR=27/);
   assert.match(doctor, /readonly MIN_IPHONEOS_SDK_MINOR=2/);
   assert.match(doctor, /security find-identity/);
-  assert.match(doctor, /devicectl list devices/);
+  assert.match(doctor, /devicectl device info details --device/);
   assert.match(doctor, /supported_surface=iphone-portrait/);
   assert.match(doctor, /team_id_recorded=no/);
   assert.match(doctor, /device_identifier_recorded=no/);

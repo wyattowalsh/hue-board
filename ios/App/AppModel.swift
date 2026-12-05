@@ -87,6 +87,7 @@ final class AppModel {
   }
   var hasRestorePoint = false
   var foreignRecoveryPending = false
+  @ObservationIgnored var observedRestoreJournalID: UUID?
   @ObservationIgnored var emergencyGeneration: UInt64 = 0
   var emergencyOffInFlight = false
   var restoreAreaID: HueResourceID?
@@ -100,6 +101,7 @@ final class AppModel {
 
   @ObservationIgnored nonisolated let client: HueBridgeClient
   @ObservationIgnored nonisolated let directControlClient: any HueLightUpdateSending
+  @ObservationIgnored nonisolated let bridgePlaybackClient: any HueBridgePlaybackClient
   @ObservationIgnored nonisolated let eventClient = HueEventStreamClient()
   @ObservationIgnored nonisolated let persistence: AppPersistence
   @ObservationIgnored let setupDefaults: UserDefaults
@@ -124,11 +126,13 @@ final class AppModel {
     setupDefaults: UserDefaults = .standard,
     roomLayoutStore: HueRoomLayoutStore? = nil,
     persistence: AppPersistence = .shared,
-    directControlClient: (any HueLightUpdateSending)? = nil
+    directControlClient: (any HueLightUpdateSending)? = nil,
+    bridgePlaybackClient: (any HueBridgePlaybackClient)? = nil
   ) {
     let bridgeClient = HueBridgeClient()
     self.client = bridgeClient
     self.directControlClient = directControlClient ?? bridgeClient
+    self.bridgePlaybackClient = bridgePlaybackClient ?? bridgeClient
     self.setupDefaults = setupDefaults
     self.roomLayoutStore = roomLayoutStore ?? HueRoomLayoutStore(defaults: setupDefaults)
     self.studioDocumentStore = StudioDocumentStore(defaults: setupDefaults)
@@ -221,7 +225,7 @@ final class AppModel {
       && (!hasRestorePoint || restoreAreaID == selectedAreaID)
   }
   var canStartLive: Bool {
-    guard isReady, setupStorageIssue == nil, !hasRestorePoint, playback.snapshot.mode != .bridge,
+    guard isReady, !studioSceneIsBackgrounded, setupStorageIssue == nil, !hasRestorePoint, playback.snapshot.mode != .bridge,
           !requiresRecovery, !isBusy, roomLayoutIssue == nil,
           let area = selectedArea, let roomLayout else { return false }
     let eligible = roomLayout.selectedEntries(in: area, brightnessLimit: effectiveDynamicBrightness)

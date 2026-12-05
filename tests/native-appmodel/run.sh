@@ -8,7 +8,7 @@ case "${1:-}" in
         exec docker run --rm --network none --volume "$checkout:/product:ro" "$image" \
             sh /product/tests/native-appmodel/run.sh --container
         ;;
-    --container)
+    --container|--local)
         unset HUE_MODEL_JSC
         ;;
     --jsc)
@@ -18,7 +18,7 @@ case "${1:-}" in
         HUE_MODEL_ENGINE_RESOURCES="$checkout/ios/Packages/HueBoardKit/Sources/HueBoardAppleEngine/Resources"
         export HUE_MODEL_JSC HUE_MODEL_ENGINE_RESOURCES
         ;;
-    *) echo "Usage: sh $0 [--jsc]" >&2; exit 2 ;;
+    *) echo "Usage: sh $0 [--local|--jsc]" >&2; exit 2 ;;
 esac
 
 scratch=$(mktemp -d)
@@ -40,7 +40,7 @@ do
     ln -s "$file" Sources/Hue_Board/
 done
 
-suites='AcceptedRestoreReconciliationTests EmergencyAndConsentAppTests HueBoardAppTests HuePortableDataAppTests HueSetupFlowTests RoomArrangementDiscoveryTests RoomArrangementPersistenceTests SafetyEditsAppTests'
+suites='AcceptedRestoreReconciliationTests BridgePlaybackIntentAppTests EmergencyAndConsentAppTests HueBoardAppTests HuePortableDataAppTests HueSetupFlowTests RecoveryRefreshAppTests RoomArrangementDiscoveryTests RoomArrangementPersistenceTests SafetyEditsAppTests StaticPowerLimitsAppTests StudioLiveInputAppTests'
 if [ "$1" = --jsc ]; then
     suites="$suites StudioRehearsalAppTests SweepRehearsalTests"
     set --
@@ -57,4 +57,4 @@ export XDG_CONFIG_HOME="$scratch/preferences"
 export SWIFTPM_MODULECACHE_OVERRIDE="$scratch/cache"
 mkdir -p "$XDG_CONFIG_HOME" "$SWIFTPM_MODULECACHE_OVERRIDE"
 swift --version
-swift test --cache-path "$scratch/cache" --jobs 2 "$@"
+swift test --cache-path "$scratch/cache" --jobs 2 -Xswiftc -strict-concurrency=complete "$@"

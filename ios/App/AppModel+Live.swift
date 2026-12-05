@@ -301,7 +301,7 @@ extension AppModel {
 
   private func checkStudioLiveStartup(_ startID: UUID, safety: PhysicalLightSafetySettings) throws {
     try Task.checkCancellation()
-    guard liveStartupID == startID else { throw CancellationError() }
+    guard liveStartupID == startID, !studioSceneIsBackgrounded else { throw CancellationError() }
     guard effectiveSafetySettings == safety else {
       throw HueBoardError.unsupported("Light safety settings changed. Review them before starting again.")
     }
@@ -323,7 +323,8 @@ extension AppModel {
   func setStudioSceneBackgrounded(_ backgrounded: Bool) {
     studioSceneIsBackgrounded = backgrounded
     if backgrounded { studioInputPreview.stop() }
-    guard backgrounded, studioCaptureSessionID != nil else { return }
+    guard backgrounded,
+      liveStartupID != nil || foregroundLiveTask != nil || studioCaptureSessionID != nil else { return }
     if liveStartupID != nil { isBusy = false }
     cancelStudioLiveSetupAndCapture()
     foregroundLiveTask?.cancel()
@@ -352,10 +353,14 @@ extension AppModel {
     defer { if generation == emergencyGeneration { isBusy = false } }
 
     do {
-      guard var journal = try await persistence.loadRestoreJournal() else {
+      try checkControlIntent(generation)
+      let savedJournal = try await persistence.loadRestoreJournal()
+      try checkControlIntent(generation)
+      guard var journal = savedJournal else {
         playback.stop("No saved restore point was available.")
         hasRestorePoint = false
         restoreAreaID = nil
+        observedRestoreJournalID = nil
         return
       }
       guard journal.bridgeID == profile.bridgeID else {
@@ -412,9 +417,15 @@ extension AppModel {
         var accepted = journal
         accepted.restoreAcceptedAt = Date()
         guard try await persistence.replaceRestoreJournal(accepted, matching: journal) else { return }
+        try checkControlIntent(generation)
         try await persistence.clearLiveSession()
+        try checkControlIntent(generation)
         liveProgress = 0
+        playback = HuePlaybackMachine(snapshot: .init(mode: .failed, phase: .uncertain,
+          message: "Static restore commands accepted. The baseline stays until Bridge readback matches it."))
+        note = playback.snapshot.message
         try await loadInventory(profile: profile, credential: credential)
+        try checkControlIntent(generation)
         if hasRestorePoint {
           playback.fail("Static restore commands accepted. The baseline stays until Bridge readback matches it.")
           note = playback.snapshot.message
