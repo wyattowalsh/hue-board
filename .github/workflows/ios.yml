@@ -9,6 +9,7 @@ on:
       - src/presets.js
       - scripts/export-ios-contract.cjs
       - tests/ios-*.test.cjs
+      - tests/native-continued-processing/**
       - tsconfig.json
       - .github/workflows/ios.yml
       - package.json
@@ -21,6 +22,7 @@ on:
       - src/presets.js
       - scripts/export-ios-contract.cjs
       - tests/ios-*.test.cjs
+      - tests/native-continued-processing/**
       - tsconfig.json
       - .github/workflows/ios.yml
       - package.json
@@ -87,6 +89,8 @@ jobs:
       - name: Record qualification package test counts
         if: always() && env.SANITIZE_NATIVE_EVIDENCE == 'true' && (steps.packages.outcome == 'success' || steps.packages.outcome == 'failure')
         run: python3 ios/scripts/ci-candidate-receipt.py package-counts "$RUNNER_TEMP/native-package-tests.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Test continued-processing bookkeeping with a simulated scheduler
+        run: sh tests/native-continued-processing/run.sh
       - name: Build pinned XcodeGen
         run: |
           git clone --no-checkout https://github.com/yonaskolb/XcodeGen.git /tmp/XcodeGen

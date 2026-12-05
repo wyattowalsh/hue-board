@@ -1,0 +1,14 @@
+{
+  "passed": 8,
+  "checks": [
+    "no writes opening React view",
+    "React Start reaches real controller mock writes",
+    "React Pause reaches state machine",
+    "theme persists without writes when paused",
+    "library preset applies without starting",
+    "cue sequence advances through real controller",
+    "React Restore restores all six mock baselines",
+    "fresh readback clears the retained baseline without a new write"
+  ],
+  "physicalHardware": false
+}

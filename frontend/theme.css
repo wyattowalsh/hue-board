@@ -25,6 +25,9 @@
 
 .control-help>summary{color:var(--muted-foreground);font-size:12px;min-height:28px;display:list-item;list-style-position:inside}.limit-callout{padding:10px 12px}.limit-callout p{min-width:90px}.light-main,.light-details{overflow-wrap:anywhere}.light-details input{min-width:0}
 
+/* Keep both drag axes on editable markers; empty map space still scrolls the page. */
+.room-map:not(.compact-map) .map-bulb,.room-map:not(.compact-map) .map-bulb *{touch-action:none}
+
 /* Phone-independent playback is the obvious everyday option, never a fake background JS loop. */
 .background-quick{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:14px 16px;border:1px solid var(--border);border-radius:15px;background:var(--card)}
 .background-quick button{min-height:46px;width:100%;font-size:14px}

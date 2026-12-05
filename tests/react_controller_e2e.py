@@ -1,13 +1,14 @@
 import asyncio,json
 from pathlib import Path
 from playwright.async_api import async_playwright
+from browser_support import chromium_launch_options
 ROOT=Path(__file__).resolve().parents[1];OUT=ROOT/'qa/v5';OUT.mkdir(parents=True,exist_ok=True)
 async def main():
  proc=await asyncio.create_subprocess_exec('node',str(ROOT/'tests/react_host.cjs'),stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE)
  async def host(msg):
   proc.stdin.write((json.dumps(msg)+'\n').encode());await proc.stdin.drain();r=json.loads(await proc.stdout.readline());assert 'error' not in r,r;return r
  async with async_playwright() as p:
-  browser=await p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);page=await browser.new_page(viewport={'width':390,'height':844})
+  browser=await p.chromium.launch(**chromium_launch_options());page=await browser.new_page(viewport={'width':390,'height':844})
   await page.set_content((ROOT/'qa/demo.html').read_text());out=await host({});state=out['state'];await page.evaluate('(s)=>window.DECK.report(s)',state)
   async def cycle(run=None):
    nonlocal state

@@ -1,5 +1,11 @@
 # Native 0.3.0 internal qualification
 
+## Build 9 source reliability update
+
+December 5, 2026: the current source declares **0.3.0 (9)**. Its [review and validation record](reliability-review-2026-12-05.md) distinguishes portable regression checks from the pending Apple SDK, signing, rendering and device gates. The Mac was offline during this update. Build 9 has not been installed or tested on the physical iPhone. The following build 7/8 records remain historical evidence for their identified revisions.
+
+## Earlier qualification
+
 November 21, 2026 · Development builds 7 and 8 · Source integration on `main`
 
 ## Build 8 interface

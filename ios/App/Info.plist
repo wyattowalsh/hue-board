@@ -19,7 +19,7 @@
     <key>NSBonjourServices</key>
     <array><string>_hue._tcp</string></array>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
-    <array><string>com.wyattowalsh.HueBoard.live</string></array>
+    <array><string>$(PRODUCT_BUNDLE_IDENTIFIER).live.*</string></array>
     <key>UIBackgroundModes</key><array><string>processing</string></array>
     <key>UIApplicationSceneManifest</key>
     <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>

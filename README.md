@@ -24,7 +24,7 @@
 
 Native SwiftUI is now Hue Board’s primary product direction. The implementation under [`ios/`](ios/README.md) provides system-native Lights, Scenes, Native Live, Settings, Bridge pairing, restore recovery, and playback status surfaces.
 
-The **0.3.0 internal candidate** adds Hue Entertainment layout discovery, cue rehearsal, microphone and local audio/video previews, and selective setup import and export. The last verified phone installation is **0.2.2 (6)**. [Native qualification results](docs/native-0.3.0/qualification.md)
+The **0.3.0 internal candidate** adds Hue Entertainment layout discovery, cue rehearsal, microphone and local audio/video previews, and selective setup import and export. Current source is **build 9**, with recovery and cancellation corrections; its iPhone installation remains pending. The last documented verified phone installation is **0.2.2 (6)**. [Native qualification results](docs/native-0.3.0/qualification.md) · [Build 9 review](docs/native-0.3.0/reliability-review-2026-12-05.md)
 
 The native app shares a generated contract with Scriptable: **32 looks, 24 patterns, and 19 palettes**. Its `HueBoardAppleEngine` target runs the exact shared JavaScript engine through JavaScriptCore, verifies the bundled runtime digest before use, and recomputes a canonical SHA-256 over **512 deterministic scene frames** on Apple test hosts.
 
@@ -68,6 +68,10 @@ pnpm verify:rebuild   # rebuilt Scriptable artifact must match published artifac
 pnpm test
 pnpm test:timing
 ```
+
+`verify:rebuild` is the frozen Scriptable release gate. This development tree includes a touch-drag correction that is not in the immutable 5.3.0 distribution, so its rebuilt bundle differs from that release. The checked-in distribution, manifest and installer pin remain unchanged; qualify and publish a separate patch release before updating them.
+
+Browser checks use synthetic fixtures and support either Playwright's Chromium (`python -m playwright install chromium`) or an existing executable selected with `HUE_BOARD_BROWSER=/path/to/chrome`. Run `pnpm test:release-candidate` for the UI, touch and controller checks. A compiler or headless-source check does not replace iPhone touch, VoiceOver or native background validation.
 
 Native iOS development requires Xcode 27.2 or newer and XcodeGen 2.46.0:
 

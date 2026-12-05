@@ -230,6 +230,7 @@ extension AppModel {
         liveProgress = 0
         hasRestorePoint = false
         foreignRecoveryPending = false
+        observedRestoreJournalID = nil
         emergencyOffInFlight = false
         restoreAreaID = nil
         activePlaybackLease = nil

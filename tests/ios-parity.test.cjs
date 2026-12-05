@@ -201,10 +201,10 @@ test('native project includes exact engine and explicit continued-processing con
   const coordinator=read('ios/App/Services/ContinuedLiveCoordinator.swift');
   const plist=read('ios/App/Info.plist');
   assert.match(project,/product: HueBoardAppleEngine/);
-  assert.match(coordinator,/#available\(iOS 26\.0/);
+  assert.match(coordinator,/@available\(iOS 26\.0/);
   assert.match(coordinator,/BGContinuedProcessingTaskRequest/);
   assert.match(coordinator,/request\.strategy = \.fail/);
-  assert.match(plist,/com\.wyattowalsh\.HueBoard\.live/);
+  assert.match(plist,/\$\(PRODUCT_BUNDLE_IDENTIFIER\)\.live\.\*/);
   assert.match(plist,/NSLocalNetworkUsageDescription/);
   const runner=read('ios/Packages/HueBoardKit/Sources/HueBoardNativeCore/NativeLiveRunner.swift');
   assert.match(runner,/minimumCycleSeconds/);

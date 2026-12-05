@@ -2,6 +2,7 @@
 import asyncio,json,copy
 from pathlib import Path
 from playwright.async_api import async_playwright
+from browser_support import chromium_launch_options
 ROOT=Path(__file__).resolve().parents[1];OUT=ROOT/'qa/v5'
 async def main():
  checks=[];errors=[];requests=[]
@@ -9,7 +10,7 @@ async def main():
   assert ok,name
   checks.append(name)
  async with async_playwright() as p:
-  browser=await p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+  browser=await p.chromium.launch(**chromium_launch_options())
   page=await browser.new_page(viewport={'width':390,'height':844},color_scheme='light');page.on('pageerror',lambda e:errors.append(str(e)));page.on('request',lambda r:requests.append(r.url))
   async def load(theme='light',width=390):
    await page.set_viewport_size({'width':width,'height':844});await page.emulate_media(color_scheme=theme,reduced_motion='no-preference');await page.set_content((OUT/'everyday-demo.html').read_text());await page.wait_for_function('()=>window.DECK_BOOT.ready');await page.evaluate('''()=>{window.__qaState=structuredClone(window.HUE_BOARD_INITIAL);const s=window.__qaState;s.telemetry.lastRead=Date.now();Object.values(s.telemetry.data).forEach(r=>r.fetchedAt=Date.now());window.DECK.report(s);}''')

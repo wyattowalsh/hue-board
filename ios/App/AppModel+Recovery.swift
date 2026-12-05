@@ -13,19 +13,25 @@ extension AppModel {
       hasRestorePoint = false
       foreignRecoveryPending = false
       restoreAreaID = nil
+      observedRestoreJournalID = nil
       return
     }
     let journal = try await persistence.loadRestoreJournal()
+    guard self.profile?.bridgeID == profile.bridgeID else { return }
     guard let journal else {
       hasRestorePoint = false
       foreignRecoveryPending = false
       restoreAreaID = nil
+      observedRestoreJournalID = nil
       return
     }
     if journal.bridgeID == profile.bridgeID {
-      hasRestorePoint = true
-      foreignRecoveryPending = false
-      restoreAreaID = journal.areaID
+      let alreadyObserved = observedRestoreJournalID == journal.id
+      observeRestoreJournal(journal)
+      // A read-only refresh must not turn this process's active playback or
+      // everyday controls into interrupted recovery. A new process (or a
+      // replaced journal) still starts uncertain until the baseline is restored.
+      guard !alreadyObserved else { return }
       playback = HuePlaybackMachine(snapshot: .init(mode: .failed, phase: .uncertain,
         message: "A saved baseline from \(journal.createdAt.formatted()) needs review before new playback."))
       note = playback.snapshot.message
@@ -34,6 +40,7 @@ extension AppModel {
     hasRestorePoint = false
     foreignRecoveryPending = true
     restoreAreaID = nil
+    observedRestoreJournalID = nil
     playback = HuePlaybackMachine(snapshot: .init(mode: .failed, phase: .uncertain,
       message: "A saved baseline for Bridge \(journal.bridgeID) is still pending. Reconnect that Bridge and restore it before changing lights on this one."))
     note = playback.snapshot.message
@@ -54,6 +61,7 @@ extension AppModel {
       hasRestorePoint = false
       foreignRecoveryPending = false
       restoreAreaID = nil
+      observedRestoreJournalID = nil
       playback.stop("Bridge readback matches the saved baseline for the restored lights.")
       note = playback.snapshot.message
       return
@@ -79,6 +87,7 @@ extension AppModel {
       foreignRecoveryPending = false
       hasRestorePoint = false
       restoreAreaID = nil
+      observedRestoreJournalID = nil
       playback.stop("The other Bridge's unrestored baseline was deleted. Those lights were not changed.")
       note = playback.snapshot.message
     } catch {
@@ -88,8 +97,14 @@ extension AppModel {
 
   func ensureRestoreJournal(profile: BridgeProfile, area: HueArea, touchedIDs: Set<HueResourceID>) async throws {
     let journal = try await persistence.captureRestoreBaseline(bridgeID: profile.bridgeID, area: area, touchedIDs: touchedIDs)
+    observeRestoreJournal(journal)
+  }
+
+  func observeRestoreJournal(_ journal: RestoreJournal) {
     hasRestorePoint = true
+    foreignRecoveryPending = false
     restoreAreaID = journal.areaID
+    observedRestoreJournalID = journal.id
   }
 
   func startForegroundLive(work: @escaping ContinuedLiveCoordinator.Work, reason: String) {

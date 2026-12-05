@@ -2,6 +2,7 @@
 import asyncio,json
 from pathlib import Path
 from playwright.async_api import async_playwright
+from browser_support import chromium_launch_options
 ROOT=Path(__file__).resolve().parents[1];OUT=ROOT/'qa/v5'
 async def main():
  checks=[]
@@ -10,7 +11,7 @@ async def main():
  async def host(msg):
   proc.stdin.write((json.dumps(msg)+'\n').encode());await proc.stdin.drain();line=await proc.stdout.readline();assert line,'Host terminated';r=json.loads(line);assert 'error' not in r,r;return r
  async with async_playwright() as p:
-  browser=await p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']);page=await browser.new_page(viewport={'width':390,'height':844});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+  browser=await p.chromium.launch(**chromium_launch_options());page=await browser.new_page(viewport={'width':390,'height':844});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
   await page.set_content((OUT/'everyday-demo.html').read_text());await page.wait_for_function('()=>window.DECK_BOOT.ready');r=await host({});state=r['state'];await page.evaluate('(s)=>window.DECK.report(s)',state)
   async def cycle(extra=None):
    nonlocal state,r
